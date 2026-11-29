@@ -12,7 +12,7 @@ Each run downloads daily adjusted equity closes from Yahoo Finance. The [benchma
 
 | Portfolio value | Total P&L | Return since inception |
 | ---: | ---: | ---: |
-| **€49,851.45** | **−€325.45** | **-0.65%** |
+| **€49,864.68** | **−€312.22** | **-0.62%** |
 
 ![Portfolio and STOXX Europe 600 EUR Net Return since inception](reports/portfolio_vs_benchmark.svg)
 
@@ -20,8 +20,8 @@ Each run downloads daily adjusted equity closes from Yahoo Finance. The [benchma
 
 | Capital and earnings | EUR | Risk and diversification | Value |
 | --- | ---: | --- | ---: |
-| Starting cash | €50,000.00 | Annualised realised volatility | 5.96% |
-| Starting capital with gift | €50,176.90 | Current drawdown | -0.81% |
+| Cumulative dividends | €13.23 | Annualised realised volatility | 5.98% |
+| Starting capital with gift | €50,176.90 | Current drawdown | -0.79% |
 | Realised P&L | −€212.98 | Maximum drawdown | -2.25% |
 | Unrealised P&L | −€112.47 | Stock HHI | 770.94 |
 
