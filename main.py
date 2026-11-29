@@ -287,6 +287,17 @@ print(fundamental_screen.to_string(float_format="{:.3f}".format, na_rep="n.a."))
 
 
 # Net executed fills through the market date. Gifts count as shares held.
+# The platform reports a running balance, observed on the date entered.
+dividend_path = workbook.parent / "dividends.csv"
+balances = pd.read_csv(dividend_path).set_index("Date")["Cumulative dividends EUR"]
+balances.index = pd.to_datetime(balances.index, format="%Y-%m-%d", errors="raise")
+balances = pd.to_numeric(balances, errors="raise").sort_index()
+if (balances.index.has_duplicates or balances.index.hasnans
+        or not balances.between(0, float("inf"), inclusive="left").all()):
+    raise ValueError("Dividend observations require unique dates and finite nonnegative balances.")
+dividends = balances.reindex(prices.index, method="ffill").fillna(0.0)
+dividend_income = dividends.iloc[-1]
+
 executed = trades.loc[trades["Date"] <= prices.index[-1]]
 quantities = executed.groupby("Ticker")["Signed quantity"].sum()
 if quantities.lt(0).any():
@@ -366,7 +377,7 @@ def weekly_order_sheet(book, sector, positions, marks, cash, nav):
     order = sheet["Trade shares"].map(lambda qty: 0 if qty < 0 else 1 if qty > 0 else 2)
     sheet = sheet.loc[order.sort_values(kind="stable").index]
     sheet.insert(0, "Review date", prices.index[-1].date())
-    for label, path in [("Yahoo prices", snapshot_path), ("Workbook", workbook), ("Fills", trade_path), ("Code", Path(__file__))]:
+    for label, path in [("Yahoo prices", snapshot_path), ("Workbook", workbook), ("Fills", trade_path), ("Dividends", dividend_path), ("Code", Path(__file__))]:
         sheet[label + " SHA256"] = hashlib.sha256(path.read_bytes()).hexdigest()
     payload = sheet.to_csv().encode()
     revision = hashlib.sha256(payload).hexdigest()[:16]
@@ -404,7 +415,7 @@ def size_tranche():
     if marks.isna().any() or marks.le(0).any() or fills["Price"].isna().any() or fills["Price"].le(0).any():
         print("Sizing pending: missing or invalid holding or execution price.")
         return
-    cash = starting_cash - (fills["Signed quantity"] * fills["Price"]).sum()
+    cash = starting_cash + dividend_income - (fills["Signed quantity"] * fills["Price"]).sum()
     nav = cash + (positions * marks).sum()
     if nav <= 0:
         print("Sizing pending: portfolio value must be positive.")
@@ -479,7 +490,8 @@ def build_portfolio_history(prices, fills, initial_cash):
     cash_flow = -amounts.where(~gifts, 0).groupby(fills["Date"]).sum()
     contributions = amounts.where(gifts, 0).groupby(fills["Date"]).sum()
     history = pd.DataFrame(index=dates)
-    history["Cash"] = initial_cash + cash_flow.reindex(dates, fill_value=0).cumsum()
+    history["Cumulative dividends EUR"] = dividends.reindex(dates)
+    history["Cash"] = history["Cumulative dividends EUR"] + initial_cash + cash_flow.reindex(dates, fill_value=0).cumsum()
     history["Securities"] = (holdings * marks).sum(axis=1)
     history["Total value"] = history["Cash"] + history["Securities"]
     history["Gift contribution"] = contributions.reindex(dates, fill_value=0)
@@ -583,7 +595,7 @@ if not portfolio_history.empty:
     open_positions, closed_trades = build_position_tracker(executed, latest, closing["Total value"])
     realised = closed_trades["Realised P&L"].sum()
     unrealised = open_positions["Unrealised P&L"].sum()
-    if abs(realised + unrealised - closing["P&L"]) > 0.005:
+    if abs(realised + unrealised + dividend_income - closing["P&L"]) > 0.005:
         raise ValueError("Position tracker P&L does not reconcile to portfolio history.")
     open_positions.to_csv(history_path.with_name("open_positions.csv"))
     closed_trades.to_csv(history_path.with_name("closed_trades.csv"), index=False)
@@ -591,7 +603,7 @@ if not portfolio_history.empty:
     print(open_positions.to_string(float_format="{:,.2f}".format, formatters={"Weight": "{:.2%}".format}))
     print("\nClosed trades")
     print(closed_trades.to_string(index=False, float_format="{:,.2f}".format))
-    print(f"Realised EUR {realised:,.2f} | Unrealised EUR {unrealised:,.2f} | Total EUR {realised + unrealised:,.2f}")
+    print(f"Realised EUR {realised:,.2f} | Unrealised EUR {unrealised:,.2f} | Dividends EUR {dividend_income:,.2f} | Total EUR {realised + unrealised + dividend_income:,.2f}")
 
 
 if not portfolio_history.empty:
@@ -681,6 +693,8 @@ if not portfolio_history.empty:
         remainder = attribution.drop(shown.index)
         if not remainder.empty:
             shown.loc["Other"] = remainder.sum()
+        if dividend_income:
+            shown.loc["Dividends"] = dividend_income
         if abs(cash_pct + sector_pct.sum() - 100) > 1e-7 or abs(shown.sum() - closing["P&L"]) > 0.005:
             raise ValueError("Dashboard allocation or P&L does not reconcile.")
 
@@ -710,7 +724,7 @@ if not portfolio_history.empty:
             pnl_ax.bar_label(bars, labels=[f"€{v:,.2f}" for v in shown], padding=3, fontsize=9)
             pnl_ax.margins(x=0.32)
             pnl_ax.set_title("Stock P&L since inception", loc="left", weight="bold")
-            pnl_ax.set_xlabel("Realised + unrealised · EUR")
+            pnl_ax.set_xlabel("Trading P&L and dividends · EUR")
             fig.savefig(history_path.with_name("allocation_and_pnl.svg"), metadata={"Date": None})
             plt.close(fig)
 
@@ -748,7 +762,7 @@ if not portfolio_history.empty:
             "",
             "| Capital and earnings | EUR | Risk and diversification | Value |",
             "| --- | ---: | --- | ---: |",
-            f"| Starting cash | {euros(starting_cash)} | Annualised realised volatility | {vol_label} |",
+            f"| Cumulative dividends | {euros(dividend_income)} | Annualised realised volatility | {vol_label} |",
             f"| Starting capital with gift | {euros(first['Contributed capital'])} | Current drawdown | {last_week['Closing drawdown']:.2%} |",
             f"| Realised P&L | {euros(realised)} | Maximum drawdown | {last_week['Maximum drawdown to date']:.2%} |",
             f"| Unrealised P&L | {euros(unrealised)} | Stock HHI | {hhi_label} |",
