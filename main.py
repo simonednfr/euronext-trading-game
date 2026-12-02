@@ -286,16 +286,27 @@ print(fundamental_screen.to_string(float_format="{:.3f}".format, na_rep="n.a."))
 
 
 
-# Net executed fills through the market date. Gifts count as shares held.
-# The platform reports a running balance, observed on the date entered.
+# Individual dividend payouts accrue to portfolio cash on their payment date.
 dividend_path = workbook.parent / "dividends.csv"
-balances = pd.read_csv(dividend_path).set_index("Date")["Cumulative dividends EUR"]
-balances.index = pd.to_datetime(balances.index, format="%Y-%m-%d", errors="raise")
-balances = pd.to_numeric(balances, errors="raise").sort_index()
-if (balances.index.has_duplicates or balances.index.hasnans
-        or not balances.between(0, float("inf"), inclusive="left").all()):
-    raise ValueError("Dividend observations require unique dates and finite nonnegative balances.")
-dividends = balances.reindex(prices.index, method="ffill").fillna(0.0)
+dividend_transactions = pd.read_csv(dividend_path, dtype={"Ticker": "string"})
+required_dividend_columns = ["Date", "Ticker", "Amount"]
+if dividend_transactions.columns.tolist() != required_dividend_columns:
+    raise ValueError(f"Dividend register columns must be {required_dividend_columns}.")
+dividend_transactions["Date"] = pd.to_datetime(
+    dividend_transactions["Date"], format="%Y-%m-%d", errors="raise"
+)
+dividend_transactions["Ticker"] = dividend_transactions["Ticker"].str.strip()
+dividend_transactions["Amount"] = pd.to_numeric(dividend_transactions["Amount"], errors="raise")
+if (dividend_transactions[["Date", "Ticker", "Amount"]].isna().any().any()
+        or dividend_transactions["Ticker"].eq("").any()
+        or not dividend_transactions["Amount"].between(0, float("inf"), inclusive="neither").all()):
+    raise ValueError("Dividend entries require a date, ticker and finite positive amount.")
+daily_dividends = dividend_transactions.groupby("Date")["Amount"].sum()
+dividends = (
+    daily_dividends.reindex(prices.index.union(daily_dividends.index))
+    .fillna(0.0).sort_index().cumsum()
+    .reindex(prices.index, method="ffill").fillna(0.0)
+)
 dividend_income = dividends.iloc[-1]
 
 executed = trades.loc[trades["Date"] <= prices.index[-1]]
