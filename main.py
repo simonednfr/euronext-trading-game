@@ -90,12 +90,26 @@ for delay in (10, 30):
 
 if prices.empty or not prices.index.is_unique:
     raise ValueError("Yahoo returned an empty or duplicate equity session calendar.")
+if prices.index[-1] >= end:
+    raise ValueError("Yahoo returned an unfinished session.")
+
+# Exchanges can close on different dates. Use the latest session for which
+# every symbol has a valid close, and exclude later partial sessions.
+valid_closes = prices.gt(0) & prices.lt(float("inf"))
+complete_sessions = valid_closes.all(axis=1)
+if not complete_sessions.any():
+    raise ValueError("No Yahoo session has valid adjusted closes for every ticker.")
+as_of = complete_sessions[complete_sessions].index[-1]
+today = now.normalize().tz_localize(None)
+if today - as_of > pd.Timedelta(days=7):
+    raise ValueError(f"Latest complete Yahoo session {as_of.date()} is more than 7 days old.")
+if as_of < prices.index[-1]:
+    missing = valid_closes.columns[~valid_closes.iloc[-1]].tolist()
+    print(f"Using complete session {as_of.date()}; {prices.index[-1].date()} lacks prices for: {', '.join(missing)}")
+    prices = prices.loc[:as_of]
+if len(prices) < 100:
+    raise ValueError("Yahoo returned insufficient history.")
 latest = prices.iloc[-1]
-incomplete = latest.index[~latest.between(0, float("inf"), inclusive="neither")]
-if len(incomplete):
-    raise ValueError(f"Missing or invalid Yahoo adjusted closes on {latest.name.date()}: {list(incomplete)}")
-if len(prices) < 100 or (prices.index[-1] >= end):
-    raise ValueError("Yahoo returned insufficient history or an unfinished session.")
 for data in fundamentals.values():
     data["ADJ CLOSE"] = latest.reindex(data.index)
 
