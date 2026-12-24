@@ -56,8 +56,10 @@ fundamentals = {
 }
 universe = sorted(set(trades["Ticker"]).union(*(data.index for data in fundamentals.values())))
 now = pd.Timestamp.now(tz="Europe/Rome")
-# Request today's daily bar only after the European closing auctions and publication buffer.
-end = now.normalize().tz_localize(None) + pd.Timedelta(days=int(now.hour >= 19))
+# European cash markets have a half session on Christmas Eve.
+# Allow a publication buffer after the early close before requesting today's bar.
+close_buffer_hour = 16 if (now.month, now.day) == (12, 24) else 19
+end = now.normalize().tz_localize(None) + pd.Timedelta(days=int(now.hour >= close_buffer_hour))
 first_fill = trades["Date"].min()
 start = min(end, first_fill) - pd.Timedelta(days=240)
 
@@ -88,6 +90,9 @@ for delay in (10, 30):
     recovered = download_adjusted(missing)
     prices = recovered.combine_first(prices).reindex(columns=universe).sort_index()
 
+# Preserve all downloaded sessions for the daily CSV, including partial holidays.
+market_prices = prices.copy()
+
 if prices.empty or not prices.index.is_unique:
     raise ValueError("Yahoo returned an empty or duplicate equity session calendar.")
 if prices.index[-1] >= end:
@@ -113,7 +118,7 @@ latest = prices.iloc[-1]
 for data in fundamentals.values():
     data["ADJ CLOSE"] = latest.reindex(data.index)
 
-snapshot = prices.rename_axis("Date")
+snapshot = market_prices.rename_axis("Date")
 snapshot_path = workbook.parent / "yahoo_daily.csv"
 with tempfile.NamedTemporaryFile(dir=workbook.parent, delete=False, mode="w") as tmp:
     snapshot.to_csv(tmp)
