@@ -90,31 +90,34 @@ for delay in (10, 30):
     recovered = download_adjusted(missing)
     prices = recovered.combine_first(prices).reindex(columns=universe).sort_index()
 
-# Preserve all downloaded sessions for the daily CSV, including partial holidays.
-market_prices = prices.copy()
-
-if prices.empty or not prices.index.is_unique:
+# Keep the raw Yahoo observations for the daily CSV. For calculations,
+# carry each ticker's last valid close forward across missing sessions.
+market_prices = prices.where(prices.gt(0) & prices.lt(float("inf"))).dropna(how="all")
+if market_prices.empty or not market_prices.index.is_unique:
     raise ValueError("Yahoo returned an empty or duplicate equity session calendar.")
-if prices.index[-1] >= end:
+if market_prices.index[-1] >= end:
     raise ValueError("Yahoo returned an unfinished session.")
 
-# Exchanges can close on different dates. Use the latest session for which
-# every symbol has a valid close, and exclude later partial sessions.
-valid_closes = prices.gt(0) & prices.lt(float("inf"))
-complete_sessions = valid_closes.all(axis=1)
-if not complete_sessions.any():
-    raise ValueError("No Yahoo session has valid adjusted closes for every ticker.")
-as_of = complete_sessions[complete_sessions].index[-1]
+prices = market_prices.ffill()
+latest = prices.iloc[-1]
+unpriced = latest.index[latest.isna()].tolist()
+if unpriced:
+    raise ValueError(f"No valid Yahoo close available for: {unpriced}")
 today = now.normalize().tz_localize(None)
-if today - as_of > pd.Timedelta(days=7):
-    raise ValueError(f"Latest complete Yahoo session {as_of.date()} is more than 7 days old.")
-if as_of < prices.index[-1]:
-    missing = valid_closes.columns[~valid_closes.iloc[-1]].tolist()
-    print(f"Using complete session {as_of.date()}; {prices.index[-1].date()} lacks prices for: {', '.join(missing)}")
-    prices = prices.loc[:as_of]
+if today - prices.index[-1] > pd.Timedelta(days=7):
+    raise ValueError(f"Latest Yahoo session {prices.index[-1].date()} is more than 7 days old.")
 if len(prices) < 100:
     raise ValueError("Yahoo returned insufficient history.")
-latest = prices.iloc[-1]
+
+carried_tickers = market_prices.columns[market_prices.iloc[-1].isna()].tolist()
+if carried_tickers:
+    source_dates = {ticker: market_prices[ticker].last_valid_index().date() for ticker in carried_tickers}
+    print(f"Carried closes to {prices.index[-1].date()}: {source_dates}")
+    stale = [ticker for ticker, date in source_dates.items()
+             if (prices.index[-1].date() - date).days > 7]
+    if stale:
+        print(f"Warning: closes older than 7 days for {', '.join(stale)}")
+
 for data in fundamentals.values():
     data["ADJ CLOSE"] = latest.reindex(data.index)
 
@@ -781,6 +784,7 @@ if not portfolio_history.empty:
         hhi_label = f"{hhi:,.2f}" if pd.notna(hhi) else "No invested holdings"
         lines = [
             f"**Snapshot at market close · {closing.name:%A, %d %B %Y}** · {len(returns)} trading sessions",
+            *([f"Prices for {len(carried_tickers)} tickers use their last available close."] if carried_tickers else []),
             "",
             "| Portfolio value | Securities | Cash | Total P&L | Return |",
             "| ---: | ---: | ---: | ---: | ---: |",
