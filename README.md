@@ -8,11 +8,11 @@ Each run downloads daily adjusted equity closes from Yahoo Finance. The [benchma
 ## Portfolio dashboard
 
 <!-- portfolio:start -->
-**Snapshot at market close · Monday, 28 December 2026** · 38 trading sessions
+**Snapshot at market close · Tuesday, 29 December 2026** · 39 trading sessions
 
 | Portfolio value | Securities | Cash | Total P&L | Return |
 | ---: | ---: | ---: | ---: | ---: |
-| **€51,613.72** | **€45,373.92** | **€6,239.80** | **€1,436.82** | **2.86%** |
+| **€51,613.35** | **€45,373.55** | **€6,239.80** | **€1,436.45** | **2.86%** |
 
 ![Portfolio and STOXX Europe 600 EUR Net Return since inception](reports/portfolio_vs_benchmark.svg)
 
@@ -20,10 +20,10 @@ Each run downloads daily adjusted equity closes from Yahoo Finance. The [benchma
 
 | Capital and earnings | EUR | Risk and diversification | Value |
 | --- | ---: | --- | ---: |
-| Total capital | €50,176.90 | Annualised realised volatility | 7.82% |
-| Cumulative dividends | €90.04 | Current drawdown | 0.00% |
+| Total capital | €50,176.90 | Annualised realised volatility | 7.72% |
+| Cumulative dividends | €90.04 | Current drawdown | -0.00% |
 | Realised P&L | −€235.11 | Maximum drawdown | -2.54% |
-| Unrealised P&L | €1,581.89 | Stock HHI | 455.64 |
+| Unrealised P&L | €1,581.52 | Stock HHI | 455.16 |
 
 <!-- portfolio:end -->
 
